@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ノリ打ちアプリ</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 16px; background: #f4f6f9; color: #222; }
+    .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
+    h1 { font-size: 18px; margin: 0 0 12px; }
+    h2 { font-size: 15px; margin: 0 0 10px; }
+    button { border: none; border-radius: 8px; padding: 10px 14px; font-size: 14px; cursor: pointer; background: #1a73e8; color: #fff; margin: 4px 4px 4px 0; }
+    button.secondary { background: #e8eaed; color: #202124; }
+    button.danger { background: #d93025; color: #fff; }
+    input, select { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #ccc; border-radius: 8px; margin-bottom: 10px; }
+    .row-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+    .badge { display: inline-block; background: #e8f0fe; color: #1967d2; padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: bold; }
+    .result-box { background: #f1f8e9; border: 1px solid #aed581; border-radius: 8px; padding: 12px; margin-top: 10px; }
+    .error-box { background: #fce8e6; color: #c5221f; border-radius: 8px; padding: 10px; margin-bottom: 10px; display: none; }
+    .meta-list { font-size: 13px; color: #555; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h1>ノリ打ちアプリ（Web版）</h1>
+      <span id="dateBadge" class="badge">読み込み中...</span>
+    </div>
+    <div id="dailySummary" class="meta-list">本日のノリ打ち設定を確認中...</div>
+    <div class="row-btns" style="margin-top:8px;">
+      <button class="secondary" onclick="toggleDailyPanel()">ノリ打ち変更</button>
+      <button onclick="onStartSession()">稼働開始</button>
+      <button class="danger" onclick="onCancelSession()">キャンセル</button>
+    </div>
+  </div>
+
+  <div id="dailyPanel" class="card" style="display:none;">
+    <h2>本日のノリ打ちメンバー設定</h2>
+    <div class="row-btns">
+      <button onclick="setDaily('山中,吉信,伊加')">全員(山中・吉信・伊加)</button>
+      <button onclick="setDaily('山中,吉信')">山中・吉信</button>
+      <button onclick="setDaily('山中,伊加')">山中・伊加</button>
+      <button onclick="setDaily('吉信,伊加')">吉信・伊加</button>
+      <button class="secondary" onclick="setDaily('OFF')">ピン(ノリ打ちOFF)</button>
+    </div>
+  </div>
+
+  <div id="errorBox" class="error-box"></div>
+
+  <div id="sessionCard" class="card" style="display:none;">
+    <h2 id="stepTitle">ステップ</h2>
+    <div id="sessionInfo" class="meta-list" style="margin-bottom:10px;"></div>
+    <div id="quickChoices" class="row-btns" style="margin-bottom:10px;"></div>
+    <div id="inputArea">
+      <input id="stepInput" type="text" placeholder="入力してください" />
+      <button id="submitBtn" onclick="onSubmitInput()">送信</button>
+    </div>
+  </div>
+
+  <div id="completeCard" class="card" style="display:none;">
+    <h2>稼働ログへ記録しました</h2>
+    <div id="completeResult" class="result-box"></div>
+    <button style="margin-top:10px;" onclick="onStartSession()">次の台へ（稼働開始）</button>
+  </div>
+
+  <script>
+    const CLIENT_ID = localStorage.getItem('noriuchi_client_id') || (() => {
+      const id = 'WEB_' + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem('noriuchi_client_id', id);
+      return id;
+    })();
+
+    let appData = null;
+
+    function showError(msg) {
+      const el = document.getElementById('errorBox');
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+
+    function clearError() {
+      const el = document.getElementById('errorBox');
+      el.textContent = '';
+      el.style.display = 'none';
+    }
+
+    function toggleDailyPanel() {
+      const p = document.getElementById('dailyPanel');
+      p.style.display = p.style.display === 'none' ? 'block' : 'none';
+    }
+
+    function renderAll(data) {
+      appData = data;
+      document.getElementById('dateBadge').textContent = data.todayStr || '';
+      const ds = data.dailySetting;
+      document.getElementById('dailySummary').textContent = ds
+        ? `本日設定: ノリ打ち ${ds.noriuchi}（山中:${ds.m1 ? '○' : '×'} / 吉信:${ds.m2 ? '○' : '×'} / 伊加:${ds.m3 ? '○' : '×'}）`
+        : '本日設定: 未登録（稼働開始前に設定できます）';
+
+      const ses = data.activeSession;
+      const sesCard = document.getElementById('sessionCard');
+      const quickEl = document.getElementById('quickChoices');
+      const inputEl = document.getElementById('stepInput');
+      const submitBtn = document.getElementById('submitBtn');
+      const inputArea = document.getElementById('inputArea');
+
+      if (!ses) {
+        sesCard.style.display = 'none';
+        return;
+      }
+
+      sesCard.style.display = 'block';
+      quickEl.innerHTML = '';
+      inputEl.value = '';
+      inputEl.type = 'text';
+      inputArea.style.display = 'block';
+      submitBtn.style.display = 'inline-block';
+
+      document.getElementById('sessionInfo').textContent =
+        `稼働者: ${ses.player || '-'} / ホール: ${ses.hall || '-'} / 種別: ${ses.gameType || '-'} / 機種: ${ses.machine || '-'}`;
+
+      const addChoiceButtons = (arr, labelFn) => {
+        (arr || []).forEach(item => {
+          const btn = document.createElement('button');
+          btn.className = 'secondary';
+          btn.textContent = labelFn ? labelFn(item) : item;
+          btn.onclick = () => sendValue(item);
+          quickEl.appendChild(btn);
+        });
+      };
+
+      switch (ses.step) {
+        case 'WAIT_PLAYER':
+          document.getElementById('stepTitle').textContent = '【1/7】稼働する人を選択してください';
+          addChoiceButtons(data.members);
+          inputArea.style.display = 'none';
+          break;
+        case 'WAIT_HALL':
+          document.getElementById('stepTitle').textContent = '【2/7】ホール名を選択（または入力）してください';
+          addChoiceButtons(data.halls);
+          inputEl.placeholder = 'ホール名を入力';
+          break;
+        case 'WAIT_TYPE':
+          document.getElementById('stepTitle').textContent = '【3/7】遊技種別を選択してください';
+          addChoiceButtons(['スロット', 'パチンコ']);
+          inputArea.style.display = 'none';
+          break;
+        case 'WAIT_RATE':
+          document.getElementById('stepTitle').textContent = `【4/7】レートを選択してください（ホール: ${ses.hall}）`;
+          addChoiceButtons((data.rates || []).slice(0, 10));
+          inputEl.placeholder = 'レートを入力';
+          break;
+        case 'WAIT_MACHINE':
+          document.getElementById('stepTitle').textContent = '【5/7】機種名を選択、または一部を入力して検索してください';
+          inputEl.placeholder = '機種名の一部を入力';
+          google.script.run.withSuccessHandler(list => {
+            addChoiceButtons(list, m => m.slice(0, 22));
+          }).searchMachinesWeb('', ses.gameType, 10);
+          break;
+        case 'WAIT_AIM':
+          document.getElementById('stepTitle').textContent = '【6/7】狙い目を入力してください';
+          inputEl.placeholder = '例: 天井狙い、遊タイム狙い';
+          break;
+        case 'WAIT_START_COND':
+          document.getElementById('stepTitle').textContent = '【7/7】開始条件を入力してください';
+          inputEl.placeholder = '例: 650G〜、当日400回転〜';
+          break;
+        case 'WAIT_START_BALLS':
+          document.getElementById('stepTitle').textContent = '現在の持ち球（または持ちメダル数）を半角数字で入力してください';
+          inputEl.type = 'number';
+          inputEl.placeholder = '例: 500（0も可）';
+          break;
+        case 'PLAYING':
+          document.getElementById('stepTitle').textContent = '現在稼働中です';
+          inputArea.style.display = 'none';
+          const hitBtn = document.createElement('button');
+          hitBtn.textContent = '当選・終了';
+          hitBtn.onclick = () => sendValue('当選');
+          quickEl.appendChild(hitBtn);
+          break;
+        case 'WAIT_HIT_BALLS':
+          document.getElementById('stepTitle').textContent = '【1/3】当選した時の持ち球（または持ちメダル）を半角数字で入力してください';
+          inputEl.type = 'number';
+          inputEl.placeholder = '半角数字';
+          break;
+        case 'WAIT_CASH_INVEST':
+          document.getElementById('stepTitle').textContent = '【2/3】現金投資額（円）を半角数字で入力してください';
+          inputEl.type = 'number';
+          inputEl.placeholder = 'なければ 0';
+          break;
+        case 'WAIT_END_BALLS':
+          document.getElementById('stepTitle').textContent = '【3/3】当選後の持ち球（終了時の持ち球/メダル）を半角数字で入力してください';
+          inputEl.type = 'number';
+          inputEl.placeholder = '半角数字';
+          break;
+      }
+    }
+
+    function refreshState() {
+      google.script.run
+        .withSuccessHandler(renderAll)
+        .withFailureHandler(err => showError(err.message || String(err)))
+        .getInitialData(CLIENT_ID);
+    }
+
+    function setDaily(val) {
+      clearError();
+      google.script.run
+        .withSuccessHandler(() => {
+          document.getElementById('dailyPanel').style.display = 'none';
+          refreshState();
+        })
+        .withFailureHandler(err => showError(err.message || String(err)))
+        .saveDailySettingWeb(CLIENT_ID, val);
+    }
+
+    function onStartSession() {
+      clearError();
+      document.getElementById('completeCard').style.display = 'none';
+      google.script.run
+        .withSuccessHandler(() => refreshState())
+        .withFailureHandler(err => showError(err.message || String(err)))
+        .startSessionWeb(CLIENT_ID);
+    }
+
+    function onCancelSession() {
+      clearError();
+      google.script.run
+        .withSuccessHandler(() => refreshState())
+        .withFailureHandler(err => showError(err.message || String(err)))
+        .cancelSessionWeb(CLIENT_ID);
+    }
+
+    function onSubmitInput() {
+      const val = document.getElementById('stepInput').value;
+      sendValue(val);
+    }
+
+    function sendValue(val) {
+      clearError();
+      google.script.run
+        .withSuccessHandler(res => {
+          if (res.status === 'SEARCH_RESULTS') {
+            renderAll({ ...appData, activeSession: res.activeSession });
+            const quickEl = document.getElementById('quickChoices');
+            quickEl.innerHTML = '';
+            (res.candidates || []).forEach(m => {
+              const btn = document.createElement('button');
+              btn.className = 'secondary';
+              btn.textContent = m.slice(0, 22);
+              btn.onclick = () => sendValue(m);
+              quickEl.appendChild(btn);
+            });
+            return;
+          }
+          if (res.status === 'COMPLETED') {
+            const r = res.result || {};
+            document.getElementById('sessionCard').style.display = 'none';
+            document.getElementById('completeCard').style.display = 'block';
+            document.getElementById('completeResult').innerHTML =
+              `機種: <b>${r.machine || ''}</b><br>` +
+              `投資: ¥${Number(r.investYen || 0).toLocaleString()} / 回収: ¥${Number(r.recoverYen || 0).toLocaleString()}<br>` +
+              `実収支: ¥${Number(r.profitYen || 0).toLocaleString()}<br>` +
+              `稼働時間: ${r.hours || 0}時間`;
+            return;
+          }
+          refreshState();
+        })
+        .withFailureHandler(err => showError(err.message || String(err)))
+        .submitStepWeb(CLIENT_ID, val);
+    }
+
+    refreshState();
+  </script>
+</body>
+</html>
