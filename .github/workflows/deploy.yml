@@ -11,7 +11,7 @@ jobs:
         with:
           node-version: '20'
       - run: npm install -g @google/clasp
-      - run: echo "$CLASPRC_JSON" > ~/.clasprc.json
-        env:
-          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+      - run: printf '%s\n' "$CLASPRC_JSON" > ~/.clasprc.json
+      env:
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
       - run: clasp push -f
