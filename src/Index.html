@@ -9,17 +9,28 @@
     .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
     h1 { font-size: 18px; margin: 0 0 12px; }
     h2 { font-size: 15px; margin: 0 0 10px; }
-    button { border: none; border-radius: 8px; padding: 10px 14px; font-size: 14px; cursor: pointer; background: #1a73e8; color: #fff; margin: 4px 4px 4px 0; }
+    label { display: block; font-size: 13px; font-weight: bold; margin: 8px 0 4px; color: #333; }
+    button { border: none; border-radius: 8px; padding: 9px 13px; font-size: 13px; cursor: pointer; background: #1a73e8; color: #fff; margin: 3px 4px 3px 0; }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
     button.secondary { background: #e8eaed; color: #202124; }
     button.danger { background: #d93025; color: #fff; }
-    input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #ccc; border-radius: 8px; margin-bottom: 10px; }
-    .row-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+    button.active-chip { background: #174ea6; color: #fff; outline: 2px solid #8ab4f8; }
+    input, select { width: 100%; box-sizing: border-box; padding: 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 8px; margin-bottom: 6px; background: #fff; }
+    .row-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
     .badge { display: inline-block; background: #e8f0fe; color: #1967d2; padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: bold; }
+    .status-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: bold; background: #e8eaed; color: #333; }
+    .status-playing { background: #e6f4ea; color: #137333; }
+    .status-done { background: #e8f0fe; color: #1967d2; }
+    .status-cancel { background: #fce8e6; color: #c5221f; }
     .result-box { background: #f1f8e9; border: 1px solid #aed581; border-radius: 8px; padding: 12px; margin-top: 10px; }
     .error-box { background: #fce8e6; color: #c5221f; border-radius: 8px; padding: 10px; margin-bottom: 10px; display: none; }
     .loading-bar { font-size: 12px; color: #1a73e8; margin-bottom: 8px; display: none; }
     .meta-list { font-size: 13px; color: #555; line-height: 1.6; }
+    .bulk-submit { width: 100%; padding: 13px; font-size: 15px; font-weight: bold; margin-top: 10px; }
+    .history-item { border: 1px solid #e0e3e7; border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #fafbfd; }
+    .history-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .history-title { font-weight: bold; font-size: 14px; }
+    .history-sub { font-size: 12px; color: #555; line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -32,8 +43,9 @@
     <div id="dailySummary" class="meta-list">本日のノリ打ち設定を確認中...</div>
     <div class="row-btns" style="margin-top:8px;">
       <button class="secondary" onclick="toggleDailyPanel()">ノリ打ち変更</button>
-      <button id="startBtn" onclick="onStartSession()">稼働開始</button>
+      <button id="startBtn" onclick="openBulkForm()">稼働開始（一括入力）</button>
       <button id="cancelBtn" class="danger" onclick="onCancelSession()">キャンセル</button>
+      <button class="secondary" onclick="refreshHistoryOnly()">履歴更新</button>
     </div>
   </div>
 
@@ -50,20 +62,129 @@
 
   <div id="errorBox" class="error-box"></div>
 
+  <!-- 一括入力フォーム -->
+  <div id="bulkFormCard" class="card" style="display:none;">
+    <h2>稼働開始データの入力（一括送信）</h2>
+
+    <label>1. 稼働者</label>
+    <div id="memberChips" class="row-btns"></div>
+    <input id="bulkPlayer" type="text" placeholder="稼働者名（タップまたは入力）" />
+
+    <label>2. ホール名（選択するとレート自動反映）</label>
+    <div id="hallChips" class="row-btns"></div>
+    <input id="bulkHall" type="text" placeholder="ホール名（タップまたは入力）" onchange="applyHallRate(this.value)" />
+
+    <label>3. 遊技種別</label>
+    <div class="row-btns">
+      <button type="button" class="secondary" id="typeSlotBtn" onclick="selectGameType('スロット')">スロット</button>
+      <button type="button" class="secondary" id="typePachiBtn" onclick="selectGameType('パチンコ')">パチンコ</button>
+    </div>
+    <input id="bulkGameType" type="text" readonly placeholder="スロット / パチンコ" />
+
+    <label>4. レート</label>
+    <div id="rateChips" class="row-btns"></div>
+    <input id="bulkRate" type="text" placeholder="ホール選択で自動反映（またはタップ・入力）" />
+
+    <label>5. 機種名</label>
+    <div style="display:flex; gap:6px; margin-bottom:6px;">
+      <input id="bulkMachine" type="text" style="margin-bottom:0;" placeholder="機種名を入力、またはキーワード検索" />
+      <button type="button" class="secondary" style="white-space:nowrap; margin:0;" onclick="searchMachineCandidates()">検索</button>
+    </div>
+    <div id="machineChips" class="row-btns"></div>
+
+    <label>6. 狙い目</label>
+    <input id="bulkAim" type="text" placeholder="例: 天井狙い、遊タイム狙い" />
+
+    <label>7. 開始条件</label>
+    <input id="bulkStartCond" type="text" placeholder="例: 650G〜、当日400回転〜" />
+
+    <label>8. 開始時持ち球（または持ちメダル数）</label>
+    <input id="bulkStartBalls" type="number" placeholder="半角数字（例: 500、0も可）" />
+
+    <button type="button" class="bulk-submit" onclick="submitBulkStart()">一括送信して稼働開始</button>
+  </div>
+
+  <!-- 稼働中・終了入力カード -->
   <div id="sessionCard" class="card" style="display:none;">
-    <h2 id="stepTitle">ステップ</h2>
+    <h2 id="stepTitle">稼働中</h2>
     <div id="sessionInfo" class="meta-list" style="margin-bottom:10px;"></div>
     <div id="quickChoices" class="row-btns" style="margin-bottom:10px;"></div>
-    <div id="inputArea">
-      <input id="stepInput" type="text" placeholder="入力してください" />
+    <div id="inputArea" style="display:none;">
+      <input id="stepInput" type="number" placeholder="半角数字を入力してください" />
       <button id="submitBtn" onclick="onSubmitInput()">送信</button>
     </div>
   </div>
 
+  <!-- 完了結果カード -->
   <div id="completeCard" class="card" style="display:none;">
     <h2>稼働ログへ記録しました</h2>
     <div id="completeResult" class="result-box"></div>
-    <button style="margin-top:10px;" onclick="onStartSession()">次の台へ（稼働開始）</button>
+    <button style="margin-top:10px;" onclick="openBulkForm()">次の台へ（一括入力）</button>
+  </div>
+
+  <!-- 履歴訂正カード -->
+  <div id="editHistoryCard" class="card" style="display:none;">
+    <h2>送信データの訂正（行 #<span id="editRowLabel"></span>）</h2>
+    <input id="editRowIndex" type="hidden" />
+
+    <label>ステータス</label>
+    <select id="editStatus">
+      <option value="入力中">入力中</option>
+      <option value="稼働中">稼働中</option>
+      <option value="終了確認中">終了確認中</option>
+      <option value="完了">完了</option>
+      <option value="キャンセル">キャンセル</option>
+    </select>
+
+    <label>稼働者</label>
+    <input id="editPlayer" type="text" />
+
+    <label>ホール名</label>
+    <input id="editHall" type="text" />
+
+    <label>遊技種別</label>
+    <select id="editGameType">
+      <option value="スロット">スロット</option>
+      <option value="パチンコ">パチンコ</option>
+    </select>
+
+    <label>レート</label>
+    <input id="editRate" type="text" />
+
+    <label>機種名</label>
+    <input id="editMachine" type="text" />
+
+    <label>狙い目</label>
+    <input id="editAim" type="text" />
+
+    <label>開始条件</label>
+    <input id="editStartCond" type="text" />
+
+    <label>開始時持ち球・メダル</label>
+    <input id="editStartBalls" type="number" />
+
+    <label>当選時持ち球・メダル</label>
+    <input id="editHitBalls" type="number" />
+
+    <label>現金投資額（円）</label>
+    <input id="editCashInvest" type="number" />
+
+    <label>終了時持ち球・メダル</label>
+    <input id="editEndBalls" type="number" />
+
+    <div class="row-btns" style="margin-top:8px;">
+      <button onclick="saveHistoryEdit()">訂正内容を保存</button>
+      <button class="secondary" onclick="closeHistoryEdit()">閉じる</button>
+    </div>
+  </div>
+
+  <!-- 送信履歴一覧カード -->
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h2 style="margin:0;">送信履歴（直近10件）</h2>
+      <button class="secondary" onclick="refreshHistoryOnly()">更新</button>
+    </div>
+    <div id="historyList" class="meta-list">履歴を読み込み中...</div>
   </div>
 
   <script>
@@ -100,6 +221,246 @@
       p.style.display = p.style.display === 'none' ? 'block' : 'none';
     }
 
+    function applyHallRate(hallName) {
+      if (!appData || !appData.hallRateMap) return;
+      const autoRate = appData.hallRateMap[String(hallName || '').trim()];
+      if (autoRate) {
+        document.getElementById('bulkRate').value = autoRate;
+      }
+    }
+
+    function renderChips(containerId, items, targetInputId, onAfterSelect) {
+      const el = document.getElementById(containerId);
+      el.innerHTML = '';
+      (items || []).forEach(item => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'secondary';
+        btn.textContent = String(item).slice(0, 22);
+        btn.onclick = () => {
+          document.getElementById(targetInputId).value = item;
+          if (typeof onAfterSelect === 'function') onAfterSelect(item);
+        };
+        el.appendChild(btn);
+      });
+    }
+
+    function selectGameType(type) {
+      document.getElementById('bulkGameType').value = type;
+      document.getElementById('typeSlotBtn').className = type === 'スロット' ? 'active-chip' : 'secondary';
+      document.getElementById('typePachiBtn').className = type === 'パチンコ' ? 'active-chip' : 'secondary';
+      const preloaded = appData && appData.topMachinesByType && appData.topMachinesByType[type];
+      if (preloaded && preloaded.length > 0 && !(document.getElementById('bulkMachine').value || '').trim()) {
+        renderChips('machineChips', preloaded, 'bulkMachine');
+      } else {
+        searchMachineCandidates();
+      }
+    }
+
+    function searchMachineCandidates() {
+      const kw = document.getElementById('bulkMachine').value || '';
+      const gType = document.getElementById('bulkGameType').value || '';
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(list => {
+          setBusy(false);
+          renderChips('machineChips', list, 'bulkMachine');
+        })
+        .withFailureHandler(err => {
+          setBusy(false);
+          showError(err.message || String(err));
+        })
+        .searchMachinesWeb(kw, gType, 10);
+    }
+
+    function openBulkForm() {
+      clearError();
+      document.getElementById('completeCard').style.display = 'none';
+      document.getElementById('sessionCard').style.display = 'none';
+      document.getElementById('editHistoryCard').style.display = 'none';
+      document.getElementById('bulkFormCard').style.display = 'block';
+
+      if (appData) {
+        renderChips('memberChips', appData.members, 'bulkPlayer');
+        renderChips('hallChips', (appData.halls || []).slice(0, 10), 'bulkHall', applyHallRate);
+        renderChips('rateChips', (appData.rates || []).slice(0, 10), 'bulkRate');
+        const gType = document.getElementById('bulkGameType').value;
+        const list = (appData.topMachinesByType && (appData.topMachinesByType[gType] || appData.topMachinesByType.ALL)) || [];
+        renderChips('machineChips', list, 'bulkMachine');
+      }
+    }
+
+    function submitBulkStart() {
+      clearError();
+      const payload = {
+        player: document.getElementById('bulkPlayer').value,
+        hall: document.getElementById('bulkHall').value,
+        gameType: document.getElementById('bulkGameType').value,
+        rate: document.getElementById('bulkRate').value,
+        machine: document.getElementById('bulkMachine').value,
+        aim: document.getElementById('bulkAim').value,
+        startCond: document.getElementById('bulkStartCond').value,
+        startBalls: document.getElementById('bulkStartBalls').value
+      };
+
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusy(false);
+          document.getElementById('bulkFormCard').style.display = 'none';
+          if (appData) {
+            renderAll({
+              ...appData,
+              activeSession: res.activeSession,
+              history: res.history || appData.history
+            });
+          } else {
+            refreshState();
+          }
+        })
+        .withFailureHandler(err => {
+          setBusy(false);
+          showError(err.message || String(err));
+        })
+        .startAndSubmitBulkWeb(CLIENT_ID, payload);
+    }
+
+    function getStatusPillClass(status) {
+      if (status === '稼働中') return 'status-pill status-playing';
+      if (status === '完了') return 'status-pill status-done';
+      if (status === 'キャンセル') return 'status-pill status-cancel';
+      return 'status-pill';
+    }
+
+    function renderHistory(history) {
+      const container = document.getElementById('historyList');
+      if (!history || history.length === 0) {
+        container.textContent = '送信履歴はまだありません。';
+        return;
+      }
+      container.innerHTML = '';
+      history.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'history-item';
+
+        const top = document.createElement('div');
+        top.className = 'history-top';
+
+        const title = document.createElement('div');
+        title.className = 'history-title';
+        title.textContent = `${item.player || '未設定'} / ${item.machine || '機種未設定'}（${item.hall || '-'}）`;
+
+        const rightBox = document.createElement('div');
+        const pill = document.createElement('span');
+        pill.className = getStatusPillClass(item.status);
+        pill.textContent = item.status || '-';
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'secondary';
+        editBtn.textContent = '訂正';
+        editBtn.style.marginLeft = '6px';
+        editBtn.onclick = () => openHistoryEdit(item);
+
+        rightBox.appendChild(pill);
+        rightBox.appendChild(editBtn);
+        top.appendChild(title);
+        top.appendChild(rightBox);
+
+        const sub = document.createElement('div');
+        sub.className = 'history-sub';
+        sub.textContent =
+          `種別: ${item.gameType || '-'} / レート: ${item.rate || '-'} / 狙い目: ${item.aim || '-'} / 開始条件: ${item.startCond || '-'}` +
+          ` / 開始持球: ${item.startBalls !== '' ? item.startBalls : '-'}` +
+          (item.cashInvest !== '' ? ` / 現金投資: ¥${Number(item.cashInvest).toLocaleString()}` : '') +
+          (item.endBalls !== '' ? ` / 終了持球: ${item.endBalls}` : '') +
+          (item.startTime ? ` / 開始: ${item.startTime}` : '');
+
+        div.appendChild(top);
+        div.appendChild(sub);
+        container.appendChild(div);
+      });
+    }
+
+    function openHistoryEdit(item) {
+      clearError();
+      document.getElementById('editRowIndex').value = item.rowIndex;
+      document.getElementById('editRowLabel').textContent = item.rowIndex;
+      document.getElementById('editStatus').value = item.status || '入力中';
+      document.getElementById('editPlayer').value = item.player || '';
+      document.getElementById('editHall').value = item.hall || '';
+      document.getElementById('editGameType').value = item.gameType || 'スロット';
+      document.getElementById('editRate').value = item.rate || '';
+      document.getElementById('editMachine').value = item.machine || '';
+      document.getElementById('editAim').value = item.aim || '';
+      document.getElementById('editStartCond').value = item.startCond || '';
+      document.getElementById('editStartBalls').value = item.startBalls !== '' ? item.startBalls : '';
+      document.getElementById('editHitBalls').value = item.hitBalls !== '' ? item.hitBalls : '';
+      document.getElementById('editCashInvest').value = item.cashInvest !== '' ? item.cashInvest : '';
+      document.getElementById('editEndBalls').value = item.endBalls !== '' ? item.endBalls : '';
+
+      const card = document.getElementById('editHistoryCard');
+      card.style.display = 'block';
+      card.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function closeHistoryEdit() {
+      document.getElementById('editHistoryCard').style.display = 'none';
+    }
+
+    function saveHistoryEdit() {
+      clearError();
+      const payload = {
+        rowIndex: document.getElementById('editRowIndex').value,
+        status: document.getElementById('editStatus').value,
+        player: document.getElementById('editPlayer').value,
+        hall: document.getElementById('editHall').value,
+        gameType: document.getElementById('editGameType').value,
+        rate: document.getElementById('editRate').value,
+        machine: document.getElementById('editMachine').value,
+        aim: document.getElementById('editAim').value,
+        startCond: document.getElementById('editStartCond').value,
+        startBalls: document.getElementById('editStartBalls').value,
+        hitBalls: document.getElementById('editHitBalls').value,
+        cashInvest: document.getElementById('editCashInvest').value,
+        endBalls: document.getElementById('editEndBalls').value
+      };
+
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusy(false);
+          closeHistoryEdit();
+          if (appData) {
+            appData.history = res.history || [];
+            renderHistory(appData.history);
+          } else {
+            refreshState();
+          }
+        })
+        .withFailureHandler(err => {
+          setBusy(false);
+          showError(err.message || String(err));
+        })
+        .updateSessionHistoryWeb(payload);
+    }
+
+    function refreshHistoryOnly() {
+      clearError();
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(list => {
+          setBusy(false);
+          if (appData) appData.history = list || [];
+          renderHistory(list || []);
+        })
+        .withFailureHandler(err => {
+          setBusy(false);
+          showError(err.message || String(err));
+        })
+        .getRecentHistoryWeb(15);
+    }
+
     function renderAll(data) {
       appData = data;
       document.getElementById('dateBadge').textContent = data.todayStr || '';
@@ -107,6 +468,8 @@
       document.getElementById('dailySummary').textContent = ds
         ? `本日設定: ノリ打ち ${ds.noriuchi}（山中:${ds.m1 ? '○' : '×'} / 吉信:${ds.m2 ? '○' : '×'} / 伊加:${ds.m3 ? '○' : '×'}）`
         : '本日設定: 未登録（稼働開始前に設定できます）';
+
+      renderHistory(data.history || []);
 
       const ses = data.activeSession;
       const sesCard = document.getElementById('sessionCard');
@@ -119,96 +482,38 @@
         return;
       }
 
+      document.getElementById('bulkFormCard').style.display = 'none';
       sesCard.style.display = 'block';
       quickEl.innerHTML = '';
       inputEl.value = '';
-      inputEl.type = 'text';
-      inputArea.style.display = 'block';
+      inputArea.style.display = 'none';
 
       document.getElementById('sessionInfo').textContent =
-        `稼働者: ${ses.player || '-'} / ホール: ${ses.hall || '-'} / 種別: ${ses.gameType || '-'} / 機種: ${ses.machine || '-'}`;
-
-      const addChoiceButtons = (arr, labelFn) => {
-        (arr || []).forEach(item => {
-          const btn = document.createElement('button');
-          btn.className = 'secondary';
-          btn.textContent = labelFn ? labelFn(item) : item;
-          btn.onclick = () => sendValue(item);
-          quickEl.appendChild(btn);
-        });
-      };
+        `稼働者: ${ses.player || '-'} / ホール: ${ses.hall || '-'} / 種別: ${ses.gameType || '-'} / 機種: ${ses.machine || '-'} / レート: ${ses.rate || '-'} / 狙い目: ${ses.aim || '-'} / 条件: ${ses.startCond || '-'} / 開始持球: ${ses.startBalls ?? '-'}`;
 
       switch (ses.step) {
-        case 'WAIT_PLAYER':
-          document.getElementById('stepTitle').textContent = '【1/7】稼働する人を選択してください';
-          addChoiceButtons(data.members);
-          inputArea.style.display = 'none';
-          break;
-        case 'WAIT_HALL':
-          document.getElementById('stepTitle').textContent = '【2/7】ホール名を選択（または入力）してください';
-          addChoiceButtons(data.halls);
-          inputEl.placeholder = 'ホール名を入力';
-          break;
-        case 'WAIT_TYPE':
-          document.getElementById('stepTitle').textContent = '【3/7】遊技種別を選択してください';
-          addChoiceButtons(['スロット', 'パチンコ']);
-          inputArea.style.display = 'none';
-          break;
-        case 'WAIT_RATE':
-          document.getElementById('stepTitle').textContent = `【4/7】レートを選択してください（ホール: ${ses.hall}）`;
-          addChoiceButtons((data.rates || []).slice(0, 10));
-          inputEl.placeholder = 'レートを入力';
-          break;
-        case 'WAIT_MACHINE':
-          document.getElementById('stepTitle').textContent = '【5/7】機種名を選択、または一部を入力して検索してください';
-          inputEl.placeholder = '機種名の一部を入力';
-          setBusy(true);
-          google.script.run
-            .withSuccessHandler(list => {
-              setBusy(false);
-              addChoiceButtons(list, m => m.slice(0, 22));
-            })
-            .withFailureHandler(err => {
-              setBusy(false);
-              showError(err.message || String(err));
-            })
-            .searchMachinesWeb('', ses.gameType, 10);
-          break;
-        case 'WAIT_AIM':
-          document.getElementById('stepTitle').textContent = '【6/7】狙い目を入力してください';
-          inputEl.placeholder = '例: 天井狙い、遊タイム狙い';
-          break;
-        case 'WAIT_START_COND':
-          document.getElementById('stepTitle').textContent = '【7/7】開始条件を入力してください';
-          inputEl.placeholder = '例: 650G〜、当日400回転〜';
-          break;
-        case 'WAIT_START_BALLS':
-          document.getElementById('stepTitle').textContent = '現在の持ち球（または持ちメダル数）を半角数字で入力してください';
-          inputEl.type = 'number';
-          inputEl.placeholder = '例: 500（0も可）';
-          break;
-        case 'PLAYING':
+        case 'PLAYING': {
           document.getElementById('stepTitle').textContent = '現在稼働中です';
-          inputArea.style.display = 'none';
           const hitBtn = document.createElement('button');
           hitBtn.textContent = '当選・終了';
           hitBtn.onclick = () => sendValue('当選');
           quickEl.appendChild(hitBtn);
           break;
+        }
         case 'WAIT_HIT_BALLS':
-          document.getElementById('stepTitle').textContent = '【1/3】当選した時の持ち球（または持ちメダル）を半角数字で入力してください';
-          inputEl.type = 'number';
-          inputEl.placeholder = '半角数字';
+          document.getElementById('stepTitle').textContent = '【1/3】当選した時の持ち球（または持ちメダル）を入力';
+          inputArea.style.display = 'block';
           break;
         case 'WAIT_CASH_INVEST':
-          document.getElementById('stepTitle').textContent = '【2/3】現金投資額（円）を半角数字で入力してください';
-          inputEl.type = 'number';
-          inputEl.placeholder = 'なければ 0';
+          document.getElementById('stepTitle').textContent = '【2/3】現金投資額（円）を入力（なければ 0）';
+          inputArea.style.display = 'block';
           break;
         case 'WAIT_END_BALLS':
-          document.getElementById('stepTitle').textContent = '【3/3】当選後の持ち球（終了時の持ち球/メダル）を半角数字で入力してください';
-          inputEl.type = 'number';
-          inputEl.placeholder = '半角数字';
+          document.getElementById('stepTitle').textContent = '【3/3】当選後の持ち球（終了時の持ち球/メダル）を入力';
+          inputArea.style.display = 'block';
+          break;
+        default:
+          openBulkForm();
           break;
       }
     }
@@ -247,34 +552,19 @@
         .saveDailySettingWeb(CLIENT_ID, val);
     }
 
-    function onStartSession() {
-      clearError();
-      document.getElementById('completeCard').style.display = 'none';
-      setBusy(true);
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusy(false);
-          if (appData) {
-            renderAll({ ...appData, activeSession: res.activeSession });
-          } else {
-            refreshState();
-          }
-        })
-        .withFailureHandler(err => {
-          setBusy(false);
-          showError(err.message || String(err));
-        })
-        .startSessionWeb(CLIENT_ID);
-    }
-
     function onCancelSession() {
       clearError();
+      document.getElementById('bulkFormCard').style.display = 'none';
       setBusy(true);
       google.script.run
         .withSuccessHandler(res => {
           setBusy(false);
           if (appData) {
-            renderAll({ ...appData, activeSession: res.activeSession });
+            renderAll({
+              ...appData,
+              activeSession: res.activeSession,
+              history: res.history || appData.history
+            });
           } else {
             refreshState();
           }
@@ -287,8 +577,7 @@
     }
 
     function onSubmitInput() {
-      const val = document.getElementById('stepInput').value;
-      sendValue(val);
+      sendValue(document.getElementById('stepInput').value);
     }
 
     function sendValue(val) {
@@ -297,19 +586,6 @@
       google.script.run
         .withSuccessHandler(res => {
           setBusy(false);
-          if (res.status === 'SEARCH_RESULTS') {
-            renderAll({ ...appData, activeSession: res.activeSession });
-            const quickEl = document.getElementById('quickChoices');
-            quickEl.innerHTML = '';
-            (res.candidates || []).forEach(m => {
-              const btn = document.createElement('button');
-              btn.className = 'secondary';
-              btn.textContent = m.slice(0, 22);
-              btn.onclick = () => sendValue(m);
-              quickEl.appendChild(btn);
-            });
-            return;
-          }
           if (res.status === 'COMPLETED') {
             const r = res.result || {};
             document.getElementById('sessionCard').style.display = 'none';
@@ -319,10 +595,18 @@
               `投資: ¥${Number(r.investYen || 0).toLocaleString()} / 回収: ¥${Number(r.recoverYen || 0).toLocaleString()}<br>` +
               `実収支: ¥${Number(r.profitYen || 0).toLocaleString()}<br>` +
               `稼働時間: ${r.hours || 0}時間`;
+            if (appData) {
+              appData.history = res.history || appData.history;
+              renderHistory(appData.history);
+            }
             return;
           }
           if (appData && res.activeSession) {
-            renderAll({ ...appData, activeSession: res.activeSession });
+            renderAll({
+              ...appData,
+              activeSession: res.activeSession,
+              history: res.history || appData.history
+            });
           } else {
             refreshState();
           }
