@@ -10,13 +10,15 @@
     h1 { font-size: 18px; margin: 0 0 12px; }
     h2 { font-size: 15px; margin: 0 0 10px; }
     button { border: none; border-radius: 8px; padding: 10px 14px; font-size: 14px; cursor: pointer; background: #1a73e8; color: #fff; margin: 4px 4px 4px 0; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
     button.secondary { background: #e8eaed; color: #202124; }
     button.danger { background: #d93025; color: #fff; }
-    input, select { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #ccc; border-radius: 8px; margin-bottom: 10px; }
+    input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #ccc; border-radius: 8px; margin-bottom: 10px; }
     .row-btns { display: flex; flex-wrap: wrap; gap: 6px; }
     .badge { display: inline-block; background: #e8f0fe; color: #1967d2; padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: bold; }
     .result-box { background: #f1f8e9; border: 1px solid #aed581; border-radius: 8px; padding: 12px; margin-top: 10px; }
     .error-box { background: #fce8e6; color: #c5221f; border-radius: 8px; padding: 10px; margin-bottom: 10px; display: none; }
+    .loading-bar { font-size: 12px; color: #1a73e8; margin-bottom: 8px; display: none; }
     .meta-list { font-size: 13px; color: #555; line-height: 1.6; }
   </style>
 </head>
@@ -24,13 +26,14 @@
   <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center;">
       <h1>ノリ打ちアプリ（Web版）</h1>
-      <span id="dateBadge" class="badge">読み込み中...</span>
+      <span id="dateBadge" class="badge">読込中</span>
     </div>
+    <div id="loadingBar" class="loading-bar">処理中...</div>
     <div id="dailySummary" class="meta-list">本日のノリ打ち設定を確認中...</div>
     <div class="row-btns" style="margin-top:8px;">
       <button class="secondary" onclick="toggleDailyPanel()">ノリ打ち変更</button>
-      <button onclick="onStartSession()">稼働開始</button>
-      <button class="danger" onclick="onCancelSession()">キャンセル</button>
+      <button id="startBtn" onclick="onStartSession()">稼働開始</button>
+      <button id="cancelBtn" class="danger" onclick="onCancelSession()">キャンセル</button>
     </div>
   </div>
 
@@ -71,6 +74,14 @@
     })();
 
     let appData = null;
+    let busyCount = 0;
+
+    function setBusy(isBusy) {
+      busyCount = Math.max(0, busyCount + (isBusy ? 1 : -1));
+      const active = busyCount > 0;
+      document.getElementById('loadingBar').style.display = active ? 'block' : 'none';
+      document.querySelectorAll('button').forEach(b => { b.disabled = active; });
+    }
 
     function showError(msg) {
       const el = document.getElementById('errorBox');
@@ -101,7 +112,6 @@
       const sesCard = document.getElementById('sessionCard');
       const quickEl = document.getElementById('quickChoices');
       const inputEl = document.getElementById('stepInput');
-      const submitBtn = document.getElementById('submitBtn');
       const inputArea = document.getElementById('inputArea');
 
       if (!ses) {
@@ -114,7 +124,6 @@
       inputEl.value = '';
       inputEl.type = 'text';
       inputArea.style.display = 'block';
-      submitBtn.style.display = 'inline-block';
 
       document.getElementById('sessionInfo').textContent =
         `稼働者: ${ses.player || '-'} / ホール: ${ses.hall || '-'} / 種別: ${ses.gameType || '-'} / 機種: ${ses.machine || '-'}`;
@@ -153,9 +162,17 @@
         case 'WAIT_MACHINE':
           document.getElementById('stepTitle').textContent = '【5/7】機種名を選択、または一部を入力して検索してください';
           inputEl.placeholder = '機種名の一部を入力';
-          google.script.run.withSuccessHandler(list => {
-            addChoiceButtons(list, m => m.slice(0, 22));
-          }).searchMachinesWeb('', ses.gameType, 10);
+          setBusy(true);
+          google.script.run
+            .withSuccessHandler(list => {
+              setBusy(false);
+              addChoiceButtons(list, m => m.slice(0, 22));
+            })
+            .withFailureHandler(err => {
+              setBusy(false);
+              showError(err.message || String(err));
+            })
+            .searchMachinesWeb('', ses.gameType, 10);
           break;
         case 'WAIT_AIM':
           document.getElementById('stepTitle').textContent = '【6/7】狙い目を入力してください';
@@ -197,37 +214,75 @@
     }
 
     function refreshState() {
+      setBusy(true);
       google.script.run
-        .withSuccessHandler(renderAll)
-        .withFailureHandler(err => showError(err.message || String(err)))
+        .withSuccessHandler(data => {
+          setBusy(false);
+          renderAll(data);
+        })
+        .withFailureHandler(err => {
+          setBusy(false);
+          showError(err.message || String(err));
+        })
         .getInitialData(CLIENT_ID);
     }
 
     function setDaily(val) {
       clearError();
+      setBusy(true);
       google.script.run
-        .withSuccessHandler(() => {
+        .withSuccessHandler(res => {
+          setBusy(false);
           document.getElementById('dailyPanel').style.display = 'none';
-          refreshState();
+          if (appData) {
+            renderAll({ ...appData, todayStr: res.todayStr, dailySetting: res.dailySetting });
+          } else {
+            refreshState();
+          }
         })
-        .withFailureHandler(err => showError(err.message || String(err)))
+        .withFailureHandler(err => {
+          setBusy(false);
+          showError(err.message || String(err));
+        })
         .saveDailySettingWeb(CLIENT_ID, val);
     }
 
     function onStartSession() {
       clearError();
       document.getElementById('completeCard').style.display = 'none';
+      setBusy(true);
       google.script.run
-        .withSuccessHandler(() => refreshState())
-        .withFailureHandler(err => showError(err.message || String(err)))
+        .withSuccessHandler(res => {
+          setBusy(false);
+          if (appData) {
+            renderAll({ ...appData, activeSession: res.activeSession });
+          } else {
+            refreshState();
+          }
+        })
+        .withFailureHandler(err => {
+          setBusy(false);
+          showError(err.message || String(err));
+        })
         .startSessionWeb(CLIENT_ID);
     }
 
     function onCancelSession() {
       clearError();
+      setBusy(true);
       google.script.run
-        .withSuccessHandler(() => refreshState())
-        .withFailureHandler(err => showError(err.message || String(err)))
+        .withSuccessHandler(res => {
+          setBusy(false);
+          if (appData) {
+            renderAll({ ...appData, activeSession: res.activeSession });
+          } else {
+            refreshState();
+          }
+        })
+        .withFailureHandler(err => {
+          setBusy(false);
+          showError(err.message || String(err));
+        })
         .cancelSessionWeb(CLIENT_ID);
     }
 
@@ -238,8 +293,10 @@
 
     function sendValue(val) {
       clearError();
+      setBusy(true);
       google.script.run
         .withSuccessHandler(res => {
+          setBusy(false);
           if (res.status === 'SEARCH_RESULTS') {
             renderAll({ ...appData, activeSession: res.activeSession });
             const quickEl = document.getElementById('quickChoices');
@@ -264,9 +321,16 @@
               `稼働時間: ${r.hours || 0}時間`;
             return;
           }
-          refreshState();
+          if (appData && res.activeSession) {
+            renderAll({ ...appData, activeSession: res.activeSession });
+          } else {
+            refreshState();
+          }
         })
-        .withFailureHandler(err => showError(err.message || String(err)))
+        .withFailureHandler(err => {
+          setBusy(false);
+          showError(err.message || String(err));
+        })
         .submitStepWeb(CLIENT_ID, val);
     }
 
